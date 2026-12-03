@@ -102,6 +102,8 @@ class ProductsRestApiDependencyProvider extends AbstractBundleDependencyProvider
     }
 
     /**
+     * @api
+     *
      * @return array<\Spryker\Glue\ProductsRestApiExtension\Dependency\Plugin\ConcreteProductsResourceExpanderPluginInterface>
      */
     protected function getConcreteProductsResourceExpanderPlugins(): array
@@ -110,6 +112,8 @@ class ProductsRestApiDependencyProvider extends AbstractBundleDependencyProvider
     }
 
     /**
+     * @api
+     *
      * @return array<\Spryker\Glue\ProductsRestApiExtension\Dependency\Plugin\AbstractProductsResourceExpanderPluginInterface>
      */
     protected function getAbstractProductsResourceExpanderPlugins(): array
