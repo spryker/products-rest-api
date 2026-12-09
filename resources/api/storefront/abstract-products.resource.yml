@@ -76,6 +76,7 @@ resource:
 
         - relationshipName: concrete-products
           targetResource: ConcreteProducts
+          resolverClass: Spryker\Glue\ProductsRestApi\Api\Storefront\Relationship\AbstractProductsConcreteProductsRelationshipResolver
           uriTemplate: /concrete-products/{sku}
           uriVariableMappings:
               concreteProductSkus: sku

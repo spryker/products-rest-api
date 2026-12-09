@@ -32,6 +32,10 @@
         <property name="averageRating" type="float" description="Average rating across product reviews."/>
         <property name="reviewCount" type="int" description="Total number of product reviews."/>
         <property name="productConfigurationInstance" type="RestProductConfigurationInstanceAttributes" description="Configuration instance data when the product is configurable."/>
+        <property name="customerItemNumber" type="string" description="Customer item number of the owner (company, business unit or customer) of the access token. Set by a bulk expander plugin." strict="true"/>
+    </transfer>
+
+    <transfer name="Customer">
     </transfer>
 
     <transfer name="RestProductConfigurationInstanceAttributes">

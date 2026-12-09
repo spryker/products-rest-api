@@ -43,6 +43,11 @@ class ProductsRestApiDependencyProvider extends AbstractBundleDependencyProvider
      */
     public const PLUGINS_ABSTRACT_PRODUCTS_RESOURCE_EXPANDER = 'PLUGINS_ABSTRACT_PRODUCTS_RESOURCE_EXPANDER';
 
+    /**
+     * @var string
+     */
+    public const PLUGINS_CONCRETE_PRODUCTS_RESOURCE_BULK_EXPANDER = 'PLUGINS_CONCRETE_PRODUCTS_RESOURCE_BULK_EXPANDER';
+
     public function provideDependencies(Container $container): Container
     {
         $container = parent::provideDependencies($container);
@@ -51,6 +56,7 @@ class ProductsRestApiDependencyProvider extends AbstractBundleDependencyProvider
         $container = $this->addProductStorageClient($container);
         $container = $this->addStoreClient($container);
         $container = $this->addConcreteProductsResourceExpanderPlugins($container);
+        $container = $this->addConcreteProductsResourceBulkExpanderPlugins($container);
         $container = $this->addAbstractProductsResourceExpanderPlugins($container);
 
         return $container;
@@ -92,6 +98,15 @@ class ProductsRestApiDependencyProvider extends AbstractBundleDependencyProvider
         return $container;
     }
 
+    protected function addConcreteProductsResourceBulkExpanderPlugins(Container $container): Container
+    {
+        $container->set(static::PLUGINS_CONCRETE_PRODUCTS_RESOURCE_BULK_EXPANDER, function () {
+            return $this->getConcreteProductsResourceBulkExpanderPlugins();
+        });
+
+        return $container;
+    }
+
     protected function addAbstractProductsResourceExpanderPlugins(Container $container): Container
     {
         $container->set(static::PLUGINS_ABSTRACT_PRODUCTS_RESOURCE_EXPANDER, function () {
@@ -107,6 +122,16 @@ class ProductsRestApiDependencyProvider extends AbstractBundleDependencyProvider
      * @return array<\Spryker\Glue\ProductsRestApiExtension\Dependency\Plugin\ConcreteProductsResourceExpanderPluginInterface>
      */
     protected function getConcreteProductsResourceExpanderPlugins(): array
+    {
+        return [];
+    }
+
+    /**
+     * @api
+     *
+     * @return array<\Spryker\Glue\ProductsRestApiExtension\Dependency\Plugin\ConcreteProductsResourceBulkExpanderPluginInterface>
+     */
+    protected function getConcreteProductsResourceBulkExpanderPlugins(): array
     {
         return [];
     }

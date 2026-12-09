@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace Spryker\Glue\ProductsRestApi\Api\Storefront\Reader;
 
 use Generated\Shared\Transfer\ConcreteProductsRestAttributesTransfer;
+use Generated\Shared\Transfer\CustomerTransfer;
+use Spryker\ApiPlatform\Request\RequestAttribute;
 use Spryker\Client\GlossaryStorage\GlossaryStorageClientInterface;
 use Spryker\Client\ProductStorage\ProductStorageClientInterface;
 use Spryker\Glue\GlueApplication\Rest\JsonApi\RestResource;
@@ -19,6 +21,7 @@ use Spryker\Glue\GlueApplication\Rest\Request\Data\RestRequestInterface;
 use Spryker\Glue\ProductsRestApi\ProductsRestApiConfig;
 use Spryker\Service\Container\Attributes\Plugins;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 class ConcreteProductsAttributesReader implements ConcreteProductsAttributesReaderInterface
 {
@@ -34,12 +37,16 @@ class ConcreteProductsAttributesReader implements ConcreteProductsAttributesRead
 
     /**
      * @param array<\Spryker\Glue\ProductsRestApiExtension\Dependency\Plugin\ConcreteProductsResourceExpanderPluginInterface> $concreteProductsResourceExpanderPlugins
+     * @param array<\Spryker\Glue\ProductsRestApiExtension\Dependency\Plugin\ConcreteProductsResourceBulkExpanderPluginInterface> $concreteProductsResourceBulkExpanderPlugins
      */
     public function __construct(
         protected ProductStorageClientInterface $productStorageClient,
         protected GlossaryStorageClientInterface $glossaryStorageClient,
+        protected RequestStack $requestStack,
         #[Plugins(dependencyProviderMethod: 'getConcreteProductsResourceExpanderPlugins')]
         protected array $concreteProductsResourceExpanderPlugins = [],
+        #[Plugins(dependencyProviderMethod: 'getConcreteProductsResourceBulkExpanderPlugins')]
+        protected array $concreteProductsResourceBulkExpanderPlugins = [],
     ) {
     }
 
@@ -68,17 +75,17 @@ class ConcreteProductsAttributesReader implements ConcreteProductsAttributesRead
             $indexedProductData[(int)$idProductConcrete] = $productData;
         }
 
-        $transfers = [];
+        $concreteProductsRestAttributesTransfers = [];
 
         foreach ($concreteProductIds as $concreteProductId) {
             if (!isset($indexedProductData[$concreteProductId])) {
                 continue;
             }
 
-            $transfers[$concreteProductId] = $this->mapStorageDataToTransfer($indexedProductData[$concreteProductId], $localeName);
+            $concreteProductsRestAttributesTransfers[$concreteProductId] = $this->mapStorageDataToTransfer($indexedProductData[$concreteProductId], $localeName);
         }
 
-        return $this->addBulkAttributeTranslations($transfers, $localeName);
+        return $this->expandWithBulkPlugins($this->addBulkAttributeTranslations($concreteProductsRestAttributesTransfers, $localeName));
     }
 
     /**
@@ -98,17 +105,26 @@ class ConcreteProductsAttributesReader implements ConcreteProductsAttributesRead
             $localeName,
         );
 
-        $concreteProductsRestAttributesTransfersIndexedBySku = [];
+        $transfersByIdProductConcrete = [];
+        $skusByIdProductConcrete = [];
 
         foreach ($bulkProductData as $productData) {
             $sku = $productData[static::KEY_SKU] ?? null;
+            $idProductConcrete = $productData[static::KEY_ID_PRODUCT_CONCRETE] ?? null;
 
-            if ($sku === null) {
+            if ($sku === null || $idProductConcrete === null) {
                 continue;
             }
 
-            $transfer = $this->mapStorageDataToTransfer($productData, $localeName);
-            $concreteProductsRestAttributesTransfersIndexedBySku[(string)$sku] = $this->addAttributeTranslations($transfer, $localeName);
+            $concreteProductsRestAttributesTransfer = $this->mapStorageDataToTransfer($productData, $localeName);
+            $transfersByIdProductConcrete[(int)$idProductConcrete] = $this->addAttributeTranslations($concreteProductsRestAttributesTransfer, $localeName);
+            $skusByIdProductConcrete[(int)$idProductConcrete] = (string)$sku;
+        }
+
+        $concreteProductsRestAttributesTransfersIndexedBySku = [];
+
+        foreach ($this->expandWithBulkPlugins($transfersByIdProductConcrete) as $idProductConcrete => $concreteProductsRestAttributesTransfer) {
+            $concreteProductsRestAttributesTransfersIndexedBySku[$skusByIdProductConcrete[$idProductConcrete]] = $concreteProductsRestAttributesTransfer;
         }
 
         return $concreteProductsRestAttributesTransfersIndexedBySku;
@@ -126,7 +142,41 @@ class ConcreteProductsAttributesReader implements ConcreteProductsAttributesRead
             return null;
         }
 
-        return $this->addAttributeTranslations($this->mapStorageDataToTransfer($productConcreteData, $localeName), $localeName);
+        $concreteProductsRestAttributesTransfer = $this->addAttributeTranslations($this->mapStorageDataToTransfer($productConcreteData, $localeName), $localeName);
+        $idProductConcrete = (int)($productConcreteData[static::KEY_ID_PRODUCT_CONCRETE] ?? 0);
+
+        if ($idProductConcrete === 0) {
+            return $concreteProductsRestAttributesTransfer;
+        }
+
+        return $this->expandWithBulkPlugins([$idProductConcrete => $concreteProductsRestAttributesTransfer])[$idProductConcrete] ?? $concreteProductsRestAttributesTransfer;
+    }
+
+    /**
+     * @param array<int, \Generated\Shared\Transfer\ConcreteProductsRestAttributesTransfer> $concreteProductsRestAttributesTransfers
+     *
+     * @return array<int, \Generated\Shared\Transfer\ConcreteProductsRestAttributesTransfer>
+     */
+    protected function expandWithBulkPlugins(array $concreteProductsRestAttributesTransfers): array
+    {
+        if ($concreteProductsRestAttributesTransfers === []) {
+            return $concreteProductsRestAttributesTransfers;
+        }
+
+        $customerTransfer = $this->findCustomerOfRequest();
+
+        foreach ($this->concreteProductsResourceBulkExpanderPlugins as $concreteProductsResourceBulkExpanderPlugin) {
+            $concreteProductsRestAttributesTransfers = $concreteProductsResourceBulkExpanderPlugin->expand($concreteProductsRestAttributesTransfers, $customerTransfer);
+        }
+
+        return $concreteProductsRestAttributesTransfers;
+    }
+
+    protected function findCustomerOfRequest(): ?CustomerTransfer
+    {
+        $customerTransfer = $this->requestStack->getCurrentRequest()?->attributes->get(RequestAttribute::CUSTOMER_TRANSFER);
+
+        return $customerTransfer instanceof CustomerTransfer ? $customerTransfer : null;
     }
 
     /**
@@ -134,10 +184,10 @@ class ConcreteProductsAttributesReader implements ConcreteProductsAttributesRead
      */
     protected function mapStorageDataToTransfer(array $productConcreteData, string $localeName): ConcreteProductsRestAttributesTransfer
     {
-        $transfer = (new ConcreteProductsRestAttributesTransfer())->fromArray($productConcreteData, true);
-        $transfer = $this->enrichProductAbstractSku($transfer, $productConcreteData, $localeName);
+        $concreteProductsRestAttributesTransfer = (new ConcreteProductsRestAttributesTransfer())->fromArray($productConcreteData, true);
+        $concreteProductsRestAttributesTransfer = $this->enrichProductAbstractSku($concreteProductsRestAttributesTransfer, $productConcreteData, $localeName);
 
-        return $this->expandWithPlugins($transfer, $productConcreteData, $localeName);
+        return $this->expandWithPlugins($concreteProductsRestAttributesTransfer, $productConcreteData, $localeName);
     }
 
     /**
@@ -149,23 +199,23 @@ class ConcreteProductsAttributesReader implements ConcreteProductsAttributesRead
      * @param array<string, mixed> $productConcreteData
      */
     protected function expandWithPlugins(
-        ConcreteProductsRestAttributesTransfer $transfer,
+        ConcreteProductsRestAttributesTransfer $concreteProductsRestAttributesTransfer,
         array $productConcreteData,
         string $localeName
     ): ConcreteProductsRestAttributesTransfer {
         $idProductConcrete = (int)($productConcreteData[static::KEY_ID_PRODUCT_CONCRETE] ?? 0);
 
         if ($idProductConcrete === 0) {
-            return $transfer;
+            return $concreteProductsRestAttributesTransfer;
         }
 
         $restRequest = $this->buildMinimalRestRequest($localeName);
 
         foreach ($this->concreteProductsResourceExpanderPlugins as $plugin) {
-            $transfer = $plugin->expand($transfer, $idProductConcrete, $restRequest);
+            $concreteProductsRestAttributesTransfer = $plugin->expand($concreteProductsRestAttributesTransfer, $idProductConcrete, $restRequest);
         }
 
-        return $transfer;
+        return $concreteProductsRestAttributesTransfer;
     }
 
     protected function buildMinimalRestRequest(string $localeName): RestRequestInterface
@@ -200,18 +250,18 @@ class ConcreteProductsAttributesReader implements ConcreteProductsAttributesRead
      * @param array<string, mixed> $productConcreteData
      */
     protected function enrichProductAbstractSku(
-        ConcreteProductsRestAttributesTransfer $transfer,
+        ConcreteProductsRestAttributesTransfer $concreteProductsRestAttributesTransfer,
         array $productConcreteData,
         string $localeName
     ): ConcreteProductsRestAttributesTransfer {
-        if ($transfer->getProductAbstractSku() !== null) {
-            return $transfer;
+        if ($concreteProductsRestAttributesTransfer->getProductAbstractSku() !== null) {
+            return $concreteProductsRestAttributesTransfer;
         }
 
         $idProductAbstract = $productConcreteData[static::KEY_ID_PRODUCT_ABSTRACT] ?? null;
 
         if ($idProductAbstract === null) {
-            return $transfer;
+            return $concreteProductsRestAttributesTransfer;
         }
 
         $abstractData = $this->productStorageClient->findProductAbstractStorageData(
@@ -220,61 +270,61 @@ class ConcreteProductsAttributesReader implements ConcreteProductsAttributesRead
         );
 
         if ($abstractData === null) {
-            return $transfer;
+            return $concreteProductsRestAttributesTransfer;
         }
 
-        return $transfer->setProductAbstractSku($abstractData[static::KEY_SKU] ?? null);
+        return $concreteProductsRestAttributesTransfer->setProductAbstractSku($abstractData[static::KEY_SKU] ?? null);
     }
 
     /**
-     * @param array<int, \Generated\Shared\Transfer\ConcreteProductsRestAttributesTransfer> $transfers
+     * @param array<int, \Generated\Shared\Transfer\ConcreteProductsRestAttributesTransfer> $concreteProductsRestAttributesTransfers
      *
      * @return array<int, \Generated\Shared\Transfer\ConcreteProductsRestAttributesTransfer>
      */
-    protected function addBulkAttributeTranslations(array $transfers, string $localeName): array
+    protected function addBulkAttributeTranslations(array $concreteProductsRestAttributesTransfers, string $localeName): array
     {
         $glossaryKeyToAttributeKey = [];
 
-        foreach ($transfers as $transfer) {
-            foreach (array_keys($transfer->getAttributes()) as $attributeKey) {
+        foreach ($concreteProductsRestAttributesTransfers as $concreteProductsRestAttributesTransfer) {
+            foreach (array_keys($concreteProductsRestAttributesTransfer->getAttributes()) as $attributeKey) {
                 $glossaryKey = static::GLOSSARY_PRODUCT_ATTRIBUTE_NAME_KEY_PREFIX . $attributeKey;
                 $glossaryKeyToAttributeKey[$glossaryKey] = $attributeKey;
             }
         }
 
         if ($glossaryKeyToAttributeKey === []) {
-            return $transfers;
+            return $concreteProductsRestAttributesTransfers;
         }
 
         $translations = $this->glossaryStorageClient->translateBulk(array_keys($glossaryKeyToAttributeKey), $localeName);
 
-        foreach ($transfers as $id => $transfer) {
+        foreach ($concreteProductsRestAttributesTransfers as $id => $concreteProductsRestAttributesTransfer) {
             $attributeNames = [];
 
-            foreach (array_keys($transfer->getAttributes()) as $attributeKey) {
+            foreach (array_keys($concreteProductsRestAttributesTransfer->getAttributes()) as $attributeKey) {
                 $glossaryKey = static::GLOSSARY_PRODUCT_ATTRIBUTE_NAME_KEY_PREFIX . $attributeKey;
                 $attributeNames[$attributeKey] = $translations[$glossaryKey] ?? $attributeKey;
             }
 
-            $transfers[$id] = $transfer->setAttributeNames($attributeNames);
+            $concreteProductsRestAttributesTransfers[$id] = $concreteProductsRestAttributesTransfer->setAttributeNames($attributeNames);
         }
 
-        return $transfers;
+        return $concreteProductsRestAttributesTransfers;
     }
 
     protected function addAttributeTranslations(
-        ConcreteProductsRestAttributesTransfer $transfer,
+        ConcreteProductsRestAttributesTransfer $concreteProductsRestAttributesTransfer,
         string $localeName
     ): ConcreteProductsRestAttributesTransfer {
         $attributeNames = [];
 
-        foreach ($transfer->getAttributes() as $key => $value) {
+        foreach ($concreteProductsRestAttributesTransfer->getAttributes() as $key => $value) {
             $attributeNames[$key] = $this->glossaryStorageClient->translate(
                 static::GLOSSARY_PRODUCT_ATTRIBUTE_NAME_KEY_PREFIX . $key,
                 $localeName,
             );
         }
 
-        return $transfer->setAttributeNames($attributeNames);
+        return $concreteProductsRestAttributesTransfer->setAttributeNames($attributeNames);
     }
 }
