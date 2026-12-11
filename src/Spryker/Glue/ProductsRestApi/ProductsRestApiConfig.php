@@ -10,7 +10,7 @@ namespace Spryker\Glue\ProductsRestApi;
 use Spryker\Glue\Kernel\AbstractBundleConfig;
 
 /**
- * @SuppressWarnings(PHPMD.BooleanGetMethodName)
+ * @SuppressWarnings("PHPMD.BooleanGetMethodName")
  */
 class ProductsRestApiConfig extends AbstractBundleConfig
 {
