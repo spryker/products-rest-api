@@ -16,6 +16,7 @@ use Generated\Shared\Transfer\CustomerTransfer;
 use Generated\Shared\Transfer\LocaleTransfer;
 use Psr\Container\ContainerInterface;
 use Spryker\ApiPlatform\Relationship\ApiPlatformRelationshipResolver;
+use Spryker\ApiPlatform\Relationship\RelationshipAccessCheckerInterface;
 use Spryker\ApiPlatform\Request\RequestAttribute;
 use Spryker\Client\GlossaryStorage\GlossaryStorageClientInterface;
 use Spryker\Client\ProductStorage\ProductStorageClientInterface;
@@ -181,6 +182,7 @@ class AbstractToConcreteProductsRelationshipTest extends Unit
             Stub::makeEmpty(ContainerInterface::class),
             $resolverLocator,
             Stub::makeEmpty(ContainerInterface::class),
+            Stub::makeEmpty(RelationshipAccessCheckerInterface::class, ['isGranted' => true]),
         );
     }
 
